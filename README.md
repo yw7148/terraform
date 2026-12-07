@@ -146,6 +146,34 @@ terraform apply
 - Do not hardcode passwords, emails, SSH keys, or environment-specific IPs in `*.tf`
 - `.env.example` is for structure only and must not contain real secrets
 
+## Auth Server Database Schema
+
+The Auth Server uses a separate Oracle schema (`AUTH_SERVER`) in the existing `db-youngwon-prod` Autonomous Database. Terraform provisions the database user and grants `CREATE SESSION`, `CREATE TABLE`, and `CREATE SEQUENCE`, with a 256 MB quota on `DATA`. The Auth Server owns its tables and Flyway migrations. This change creates no additional Autonomous Database instance.
+
+The OCI provider manages the Autonomous Database itself. A `terraform_data` provisioner uses Oracle's Python driver to create the schema user through the database's one-way TLS connection. Install `oracledb` into a Python environment and ensure the Terraform runner is allowed by the existing database ACL.
+
+```bash
+python3 -m venv /tmp/terraform-auth-db-venv
+source /tmp/terraform-auth-db-venv/bin/activate
+python3 -m pip install oracledb
+source .env
+export TF_VAR_provision_auth_db_schema=true
+terraform plan
+terraform apply
+```
+
+Set `TF_VAR_auth_db_password` in your local `.env` securely before enabling schema provisioning. It is an ephemeral Terraform input and is not stored in the plan or state. Review the plan to confirm the existing database is unchanged and only the schema provisioning marker is added. To explicitly repeat provisioning later, use `terraform apply -replace='terraform_data.auth_db_schema[0]'` with the existing password. The script verifies the credential and never drops the schema or resets an existing password.
+
+After apply, configure the Auth Server's OCI Vault entries using these values.
+
+| Vault secret | Value |
+| --- | --- |
+| `auth-server-db-url` | `terraform output -raw auth_db_jdbc_url` |
+| `auth-server-db-user` | `AUTH_SERVER` |
+| `auth-server-db-password` | The same password supplied to `TF_VAR_auth_db_password` |
+
+Keep the provisioning flag enabled in the local environment once the schema is managed. The Terraform marker has no destroy-time database operation; removing the marker leaves the schema and its data intact.
+
 ## State Management
 
 This repository currently uses local state:

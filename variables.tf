@@ -22,3 +22,17 @@ variable "instance_ssh_authorized_keys" {
 variable "oracle_tags_created_by" {
   type = string
 }
+
+variable "provision_auth_db_schema" {
+  description = "Provision the Auth Server schema in the existing Autonomous Database."
+  type        = bool
+  default     = false
+}
+
+variable "auth_db_password" {
+  description = "Password for the dedicated AUTH_SERVER database user. Also store this in OCI Vault."
+  type        = string
+  sensitive   = true
+  ephemeral   = true
+  default     = null
+}
