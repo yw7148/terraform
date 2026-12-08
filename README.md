@@ -178,9 +178,21 @@ scripts/import-vault-secrets.sh --apply
 terraform plan -detailed-exitcode
 ```
 
-The import resolves names inside the configured Vault. A missing active name fails the plan. The script checks the full saved plan and stops if any managed resource would be created, updated, moved or deleted. Re-running against imported secrets is safe. The final ordinary plan should exit 0.
+The import compares the entire active Vault inventory with the declared names. A missing or undeclared active name fails the plan. The script checks the full saved plan and stops if any managed resource would be created, updated, moved or deleted. Re-running against imported secrets is safe. The final ordinary plan should exit 0.
 
-Review changes to the inventory in Git before provisioning an externally supplied value. For a new secret, seed its first version on the operator host, then import the existing object before deploying its ExternalSecret reference. Subsequent value rotations create a version on the same OCI secret. Keep identifiers and payloads out of Git, and never paste a live secret into a CLI argument. Do not apply a plan that would replace an adopted secret.
+For new or rotated external values, run the versioned helper on the operator host with the same environment. Supply the exact application value on stdin, including application-level encoding where required.
+
+```bash
+# New name already reviewed in Git, with its first value in a protected file.
+scripts/vault-secret-value.py seed "$secret_name" < "$protected_value_file"
+scripts/import-vault-secrets.sh --plan
+scripts/import-vault-secrets.sh --apply
+
+# Existing Terraform-owned OCID. This creates a new current version.
+scripts/vault-secret-value.py rotate "$secret_name" < "$protected_value_file"
+```
+
+Deploy the consumer reference after adoption. After a rotation, verify ExternalSecret readiness and roll out consumers that read the value from environment variables. Run the import plan during drift reviews to catch active Vault objects created outside Git. The ordinary Terraform plan alone reports drift only for objects already in state.
 
 ## Security Notes
 

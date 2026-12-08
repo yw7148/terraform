@@ -42,6 +42,13 @@ data "oci_vault_secrets" "for_import" {
   compartment_id = local.portfolio_prod_secret_store_compartment_id
   vault_id       = oci_kms_vault.portfolio_prod_secret_store.id
   state          = "ACTIVE"
+
+  lifecycle {
+    postcondition {
+      condition     = toset(self.secrets[*].secret_name) == local.runtime_secret_names
+      error_message = "The active secrets in this Vault differ from runtime_secret_names. Review missing or undeclared names before adopting resources."
+    }
+  }
 }
 
 locals {
