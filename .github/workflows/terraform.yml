@@ -23,7 +23,7 @@ jobs:
         shell: bash
         run: |
           # Registry package metadata can fail even when Oracle's release is available.
-          version=8.7.0
+          version=8.18.0
           release="https://github.com/oracle/terraform-provider-oci/releases/download/v$version"
           prefix="terraform-provider-oci_${version}"
           archive="${prefix}_linux_amd64.zip"
