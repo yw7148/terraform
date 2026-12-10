@@ -18,7 +18,28 @@ jobs:
           terraform_version: 1.14.7
           terraform_wrapper: false
       - run: terraform fmt -check -recursive
-      - run: terraform init -input=false -backend=false -lockfile=readonly
+      - name: Verify and mirror locked OCI provider
+        working-directory: ${{ runner.temp }}
+        shell: bash
+        run: |
+          # Registry package metadata can fail even when Oracle's release is available.
+          version=8.7.0
+          release="https://github.com/oracle/terraform-provider-oci/releases/download/v$version"
+          prefix="terraform-provider-oci_${version}"
+          archive="${prefix}_linux_amd64.zip"
+          mirror="$RUNNER_TEMP/oci-provider-mirror"
+          mkdir -p "$mirror/registry.terraform.io/hashicorp/oci"
+
+          curl --fail --silent --show-error --location --retry 3 --max-time 180 --remote-name "$release/${prefix}_SHA256SUMS"
+          curl --fail --silent --show-error --location --retry 3 --max-time 180 --remote-name "$release/${prefix}_SHA256SUMS.sig"
+          curl --fail --silent --show-error --location --retry 3 --max-time 180 --remote-name "$release/$archive"
+
+          # Verify Oracle's signature with the checked-in release signing key.
+          gpg --batch --dearmor --output "$RUNNER_TEMP/oci-signing.gpg" "$GITHUB_WORKSPACE/.github/keys/oci-provider-signing.asc"
+          gpgv --keyring "$RUNNER_TEMP/oci-signing.gpg" "${prefix}_SHA256SUMS.sig" "${prefix}_SHA256SUMS"
+          awk -v archive="$archive" '$2 == archive' "${prefix}_SHA256SUMS" | sha256sum --check --strict
+          mv "$archive" "$mirror/registry.terraform.io/hashicorp/oci/"
+      - run: terraform init -input=false -backend=false -lockfile=readonly -plugin-dir="$RUNNER_TEMP/oci-provider-mirror"
       - run: terraform validate
       - run: bash -n scripts/import-vault-secrets.sh
       - run: python3 -m py_compile scripts/vault-secret-value.py

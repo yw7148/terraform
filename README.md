@@ -152,6 +152,26 @@ source .env
 terraform apply
 ```
 
+### CI provider installation
+
+The Validate Terraform workflow installs OCI v8.7.0 from Oracle's official
+GitHub release into a temporary, packed filesystem mirror. This avoids failures
+in the registry download-metadata endpoint without changing the existing
+`registry.terraform.io/hashicorp/oci` provider address or dependency lock file.
+No production backend, state migration, credentials, plan or apply are involved.
+
+CI verifies the release's signed SHA256SUMS using the pinned Oracle signing key
+(fingerprint `7F1079B5E6547DBFCCEFB9A41533A49284137CEB`, published in the
+[OpenTofu registry's Oracle key file](https://github.com/opentofu/registry/blob/b7f975660d3a0c03c301d14d34adff44d661e05f/keys/o/oracle/20230921.asc)).
+It verifies the archive SHA-256 before mirroring and Terraform then checks the
+existing lock file with `-lockfile=readonly`. Terraform may label filesystem
+mirror installs "unauthenticated" because it does not retrieve registry
+signature metadata; the separate signature verification is mandatory.
+
+When intentionally updating the provider, review the lock file, CI's pinned
+version and the signing key together. Local production initialization remains
+unchanged; switching to `oracle/oci` would be a separate state migration.
+
 ## OCI Secret Store
 
 This repository provisions an OCI Vault-based secret store for the existing `portfolio/prod` instances:
