@@ -214,6 +214,30 @@ scripts/vault-secret-value.py rotate "$secret_name" < "$protected_value_file"
 
 Deploy the consumer reference after adoption. After a rotation, verify ExternalSecret readiness and roll out consumers that read the value from environment variables. Run the import plan during drift reviews to catch active Vault objects created outside Git. The ordinary Terraform plan alone reports drift only for objects already in state.
 
+### Retired Devhub OCI bridge secrets (2026-12-10)
+
+The home Tunnel and Gateway replaced the undeployed OCI-to-home bridge. The OCI
+copies `devhub-bridge-server-ca`, `devhub-gateway-client-cert`,
+`devhub-gateway-client-key`, and `devhub-owner-subject` are no longer runtime
+consumers. The live home owner identity, Docker Hub pull Secret, Hermes and
+shared Auth/Portfolio Vault objects are unchanged.
+
+The production transition is deliberately not a general Terraform destroy:
+after confirming the old GitOps Application and ExternalSecrets are gone,
+schedule cancellable deletion of only these four exact Vault secret objects.
+Verify their metadata is `PENDING_DELETION`; then forget only their four
+`oci_vault_secret.runtime["..."]` instance addresses in the existing protected
+production state. Do not remove the shared Vault, key or IAM resources, disable
+`prevent_destroy`, or apply an unreviewed plan. Retain the protected state backup
+and verify the ordinary plan has no changes and the import-only inventory
+matches the remaining active secrets.
+
+During the OCI cancellation window recovery requires cancelling only the
+relevant pending deletion, reverting this declaration change, and adopting
+the exact object again using the existing metadata-only import procedure.
+Do not retrieve or log secret payloads to perform the retirement.
+
+
 ## Security Notes
 
 - Do not commit `.env`
