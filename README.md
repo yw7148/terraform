@@ -244,3 +244,115 @@ That is acceptable for single-user local management, but not a strong long-term 
 ## Operating Rule
 
 Use this repository as the single Terraform management path for these OCI resources. Avoid managing the same resources again from another OCI Stack or separate Terraform state.
+
+## Public static asset CDN
+
+공개 정적 자산만 `youngwon-public-assets`에 업로드한다. OCI 버킷은 위 기존
+운영 state의 `oci_objectstorage_bucket.public_assets`에서 관리한다. 일반
+Terraform plan으로 변경 범위를 확인하고 저장한 plan을 적용한다. 이미 생성된
+버킷에는 `prevent_destroy`가 적용되어 있다.
+
+| 항목 | 값 |
+| --- | --- |
+| OCI 리전 | `ap-chuncheon-1` |
+| Object Storage namespace | `axvrt4xcuvem` |
+| 버킷 | `youngwon-public-assets` (Standard) |
+| 원본 | `https://objectstorage.ap-chuncheon-1.oraclecloud.com/n/axvrt4xcuvem/b/youngwon-public-assets/o/<object-key>` |
+| 공개 URL | `https://assets.youngwon.me/<object-key>` |
+| Cloudflare Worker | `youngwon-assets-cdn` |
+
+버킷 공개 설정은 `ObjectReadWithoutList`이다. 익명 사용자는 객체 키를
+알면 원본 GET/HEAD가 가능하지만 목록 조회와 쓰기는 불가능하다. 비공개
+파일, 개인 정보 또는 비밀을 이 버킷에 저장하지 않는다. CDN은 인증
+프록시가 아니다.
+
+### 업로드
+
+운영자 host에서 이미 인증된 OCI CLI를 사용한다. 각 서비스 이름을 prefix로
+하고 버전 또는 content hash를 포함한 불변 객체 키를 사용한다. 각 경로
+구간은 영문자, 숫자, `._~-`로 구성하며 빈 구간, 점 구간, URL 인코딩
+구분자는 허용하지 않는다. 파일 MIME은 실제 형식과 일치시킨다.
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+oci os object put \
+  --region ap-chuncheon-1 \
+  --namespace-name axvrt4xcuvem \
+  --bucket-name youngwon-public-assets \
+  --name blog/v1/logo.svg \
+  --file ./logo.svg \
+  --content-type image/svg+xml \
+  --cache-control 'public, max-age=31536000, immutable' \
+  --no-overwrite
+
+curl -fsS https://assets.youngwon.me/blog/v1/logo.svg -o /tmp/public-logo.svg
+cmp ./logo.svg /tmp/public-logo.svg
+curl -fsSI https://assets.youngwon.me/blog/v1/logo.svg
+```
+
+인증 정보는 공유하거나 저장소에 넣지 않는다. 파일을 변경할 때는 새 키를
+사용하고 서비스의 URL을 교체한다. 이전 URL은 캐시에 남아 있을 수 있으므로
+기존 객체를 덮어쓰지 않는다.
+
+### Cloudflare 배포 및 검증
+
+기존 `youngwon.me` DNS는 Cloudflare에서 관리한다. 이 CDN만 별도 Worker
+custom domain을 사용하고 다른 DNS 레코드, SSL 및 zone 전체 cache 설정은
+변경하지 않는다. Worker는 HTTPS GET/HEAD만 고정된 OCI 버킷 prefix로
+전달하며 query string, cookie, authorization 등의 입력은 원본으로 보내지
+않는다. root/잘못된 키/없는 객체는 404, 쓰기 요청은 405이다.
+GET 200 응답의 edge cache TTL은 1시간이며 오류는 저장하지 않는다. 브라우저
+Cache-Control은 업로드한 메타데이터에 따르되 기존 zone browser TTL(4시간)
+하한이 적용될 수 있다. 테스트 자산의 원본 3600초가 공개 응답에서 14400초로
+관측되었다. 응답의 CF-Cache-Status는 실제 원본 fetch cache 결과이며
+cache hit 여부를 임의로 지정하지 않는다.
+
+Cloudflare에 해당 zone 및 Worker 쓰기 권한이 있는 운영자 인증으로 버전 관리된
+코드를 배포한다. Wrangler 로그인 또는 기존 보호된 OAuth/API 환경변수를
+사용한다. 기존 인증이나 zone 설정을 새로 만들 필요는 없다.
+
+```bash
+cd cloudflare/assets-cdn
+node --test worker.test.mjs
+npx --yes wrangler@4.172.1 deploy
+```
+
+운영 smoke object `health/cdn-smoke-v1.txt`는 공개 테스트 문자열(31 bytes)이다.
+
+```bash
+url=https://assets.youngwon.me/health/cdn-smoke-v1.txt
+curl -fsS -D - "$url" -o /tmp/cdn-smoke.txt
+printf 'youngwon-assets-cdn smoke test\n' | cmp - /tmp/cdn-smoke.txt
+curl -fsS -D - "$url" -o /dev/null   # 같은 edge에서 CF-Cache-Status: HIT
+curl -fsSI "$url"                  # 200, text/plain; charset=utf-8
+curl -sS -o /dev/null -w '%{http_code}\n' https://assets.youngwon.me/health/not-present.txt
+curl -sS -o /dev/null -w '%{http_code}\n' https://assets.youngwon.me/
+curl -sS -X POST -o /dev/null -w '%{http_code}\n' "$url"
+```
+
+기대 결과는 200/31 bytes/올바른 MIME 및 Cache-Control, 반복 GET HIT,
+없는 객체와 root 404, POST 405이다. 초기 DNS 등록 직후 기존 NXDOMAIN
+캐시가 남으면 authoritative DNS에서 조회한 IP로 `curl --resolve`를 사용해
+TLS 호스트 검증을 유지한 채 확인하고, 정상 DNS 전파를 기다린다.
+
+### 비용 및 한도
+
+2026-12-10 운영 적용 전 root 및 활성 하위 compartment의 Object Storage
+버킷 목록은 비어 있었고, Cloudflare Workers 목록도 비어 있었다. 12월 1일부터
+10일 00:00 UTC까지 OCI 사용량 API에서 Object Storage 사용량 행은 없고
+Outbound Data Transfer Zone 2는 약 3.42GB로 집계되었다. 기존 Cloudflare
+구독은 Free Plan이었다. 새 버킷 및 Worker custom domain을 만들 때 유료
+상품을 구독하지 않았다.
+
+- [OCI Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm):
+  Free-only 계정은 객체/아카이브 합산 20GB, 유료/체험 계정은 Standard 10GB
+  무료이며 Object Storage API 요청 월 50,000건이 무료 범위이다.
+- [OCI 네트워크 요금](https://www.oracle.com/cloud/price-list/): APAC
+  outbound 월 10TB까지 무료 범위이다.
+- [Cloudflare Workers Free](https://developers.cloudflare.com/workers/platform/limits/):
+  계정 전체 일 100,000 요청 한도(UTC 자정 초기화)가 있다. 현재 구성에서
+  cache hit도 Worker 요청이므로 일 한도에 포함된다.
+
+무료 사용량은 계정 전체와 공유하고, OCI 원본을 직접 조회하는 요청도 OCI
+한도에 포함된다. 사용량 및 비용을 모니터링하며 예상 한도 초과 시 사전
+승인 후 확장한다. 무료 한도 초과 시 접근 제한 또는 요금이 발생할 수 있다.
