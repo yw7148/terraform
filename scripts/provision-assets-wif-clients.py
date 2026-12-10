@@ -43,6 +43,12 @@ def valid_client(app, name):
     )
 
 
+def no_role_grants(url, app):
+    query = urlencode({"filter": f'grantee.value eq "{app["id"]}"', "count": 1})
+    grants = raw(url + "/admin/v1/Grants?" + query)
+    return grants.get("totalResults") == 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tenancy", default=os.environ.get("TF_VAR_tenancy_id"))
@@ -66,7 +72,7 @@ def main():
         query = urlencode({"filter": f'name eq "{name}"'})
         existing = raw(endpoint + "?" + query)["Resources"]
         if existing:
-            if len(existing) != 1 or not valid_client(existing[0], name):
+            if len(existing) != 1 or not valid_client(existing[0], name) or not no_role_grants(url, existing[0]):
                 raise RuntimeError(f"{app}: unexpected existing client configuration")
             print(f"{app}: existing client verified, not modified")
             continue
@@ -85,7 +91,7 @@ def main():
             "active": True,
             "showInMyApps": False,
         })
-        if not valid_client(created, name) or not created.get("clientSecret"):
+        if not valid_client(created, name) or not created.get("clientSecret") or not no_role_grants(url, created):
             raise RuntimeError(f"{app}: unexpected created client configuration")
         secret_file = args.output_directory / f"{app}.json"
         with secret_file.open("x") as out:

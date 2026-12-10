@@ -347,7 +347,7 @@ OCI IAM은 `OBJECT_CREATE` / `PutObject`만 인가한다. 덮어쓰기, 삭제, 
 
 Terraform 8.18 OCI provider의 Identity Propagation Trust는 Vercel의 팀 발급
 production OIDC, GitHub 콘텐츠 저장소의 main production workflow OIDC만
-OCI의 20분짜리 resource principal session token(RPST)으로 교환한다.
+OCI의 단기 resource principal session token(RPST, 요청 60분)으로 교환한다.
 서버에서 서명 검증 및 claim 조건을 검사하고, 프로젝트 또는 workflow identity별
 별도 IAM 정책으로 쓰기 prefix를 분리한다.
 
@@ -372,6 +372,16 @@ Confidential OAuth 클라이언트는 관리자 AppRole 없이 별도로 운영�
 실패는 배포를 중지해야 한다. .map, HTML, 비공개/인증 산출물, 비밀, 내부 정보는
 공개 키로 업로드하지 않는다. 운영자는 배포 후 객체 목록, 크기와 공개 응답
 SHA-256을 대조하고 사용량을 관찰한다.
+
+운영자 host에서 공개 객체, 원본과 CDN 응답의 크기·SHA-256·MIME·Cache-Control·
+CORS 및 배포 manifest를 독립 대조할 수 있다. 특정 배포를 검사할 때는
+`--only-prefix releases/<service>/<deployment-id>/`를 추가한다.
+모든 객체 확인은 객체 수에 비례하는 API 요청을 사용한다.
+
+```bash
+python3 scripts/verify-assets-bucket.py --output /tmp/assets-verification.json \
+  --verify-access-control
+```
 
 ### Cloudflare 배포 및 검증
 
