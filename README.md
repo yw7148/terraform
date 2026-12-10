@@ -340,22 +340,33 @@ curl -fsSI https://assets.youngwon.me/blog/v1/logo.svg
 
 ### Production 빌드 업로드 계정
 
-공개 산출물의 지속 배포용으로 서비스별 OCI API key 사용자·그룹·정책을
-`assets-upload.tf`에서 관리한다. 서비스마다 `releases/<service>/<deployment-id>/<relative-path>`
-prefix만 허용하며, 정책은 이 버킷의 `OBJECT_CREATE` / `PutObject`만 허용한다.
-덮어쓰기, 삭제, 목록, 다른 서비스 prefix 및 다른 버킷은 허용하지 않는다.
-기존 키는 롤백을 위해 보존한다. PAR이나 운영자 권한을 빌드에 사용하지 않는다.
+서비스별 `releases/<service>/<deployment-id>/<relative-path>` prefix에 대해
+OCI IAM은 `OBJECT_CREATE` / `PutObject`만 인가한다. 덮어쓰기, 삭제, 목록,
+다른 서비스 prefix 및 다른 버킷은 허용하지 않는다. 기존 객체는 롤백을 위해
+보존한다. PAR, 장기 OCI API key 또는 운영자 권한을 빌드에 사용하지 않는다.
 
-- portfolio, devhub, blog: 해당 Vercel 프로젝트 Production sensitive 환경 변수
-- blog-content: GitHub 저장소의 main 제한 production environment secret
-- 비밀 이름: `OCI_ASSETS_UPLOAD_CREDENTIALS`
-- JSON 형태: `{tenancy,user,fingerprint,privateKey}` (PEM private key는 비밀)
-- Preview, 개발 환경, 브라우저 및 빌드 로그에는 전달하지 않는다.
+Terraform 8.18 OCI provider의 Identity Propagation Trust는 Vercel의 팀 발급
+production OIDC, GitHub 콘텐츠 저장소의 main production workflow OIDC만
+OCI의 20분짜리 resource principal session token(RPST)으로 교환한다.
+서버에서 서명 검증 및 claim 조건을 검사하고, 프로젝트 또는 workflow identity별
+별도 IAM 정책으로 쓰기 prefix를 분리한다.
 
-공개키만 `assets-upload-keys/`에 커밋한다. 개인키는 운영자 host에서 안전하게
-생성하고 해당 production 비밀 채널로 전달하며 state, 소스, 로그에 넣지 않는다.
-교체 시 새 키를 등록하고 production 비밀을 교체한 뒤 새 배포를 검증하고
-이전 키를 폐기한다. 단일 PUT에 `If-None-Match: *`와 실제 MIME,
+- portfolio, devhub, blog: 해당 Vercel 프로젝트 Production Secret.
+- blog-content: GitHub 저장소의 main 제한 production environment secret.
+- 비밀 이름: `OCI_ASSETS_WIF`
+- JSON 형태: `{endpoint,clientId,clientSecret,resourceType}`.
+- Vercel은 자동 발급되는 build `VERCEL_OIDC_TOKEN`을 사용하고 GitHub는
+  production job의 `id-token: write` 및 배포 전용 audience를 사용한다.
+- Preview, 개발 환경, 브라우저 및 빌드 로그에는 비밀을 전달하지 않는다.
+
+Identity Domain의 `assets_wif_{portfolio,devhub,blog,blog_content}`
+Confidential OAuth 클라이언트는 관리자 AppRole 없이 별도로 운영자 인증으로
+생성한다. 생성된 client secret을 Terraform state에 기록하지 않도록
+`scripts/provision-assets-wif-clients.py`로 운영 host의 보호된 파일에만
+전달하고 공식 production secret store에 입력한 뒤 임시 파일을 삭제한다.
+새 배포 credential은 빌드 시의 단기 OIDC assertion과 함께만 교환할 수 있다.
+
+단일 PUT에 `If-None-Match: *`와 실제 MIME,
 `Cache-Control: public, max-age=31536000, immutable`을 지정한다.
 충돌 시 공개 CDN GET의 실제 바이트 SHA-256/MIME이 동일한 경우에만 재사용한다.
 실패는 배포를 중지해야 한다. .map, HTML, 비공개/인증 산출물, 비밀, 내부 정보는
