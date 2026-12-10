@@ -46,6 +46,8 @@ resource "oci_identity_domains_identity_propagation_trust" "assets_vercel" {
   allow_impersonation    = true
   impersonating_resource = "vercelassets"
   oauth_clients          = [for app in keys(local.assets_vercel_projects) : "assets_wif_${app}"]
+  client_claim_name      = "aud"
+  client_claim_values    = ["https://vercel.com/${local.assets_vercel_team}"]
   claim_propagations     = ["ext_owner_id", "ext_project_id", "ext_environment"]
 
   claim_validations {
@@ -74,6 +76,8 @@ resource "oci_identity_domains_identity_propagation_trust" "assets_github" {
   allow_impersonation    = true
   impersonating_resource = "githubactions"
   oauth_clients          = ["assets_wif_blog_content"]
+  client_claim_name      = "aud"
+  client_claim_values    = [local.assets_github_audience]
   claim_propagations     = ["ext_repository_id", "ext_workflow_ref", "ext_ref"]
 
   claim_validations {
