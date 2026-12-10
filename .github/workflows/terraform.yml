@@ -22,3 +22,7 @@ jobs:
       - run: terraform validate
       - run: bash -n scripts/import-vault-secrets.sh
       - run: python3 -m py_compile scripts/vault-secret-value.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test cloudflare/assets-cdn/worker.test.mjs
