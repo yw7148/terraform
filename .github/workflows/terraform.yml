@@ -43,6 +43,7 @@ jobs:
       - run: terraform validate
       - run: bash -n scripts/import-vault-secrets.sh
       - run: python3 -m py_compile scripts/vault-secret-value.py
+      - run: python3 -m py_compile scripts/provision-assets-wif-clients.py scripts/verify-assets-bucket.py
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
