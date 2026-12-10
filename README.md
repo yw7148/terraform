@@ -338,6 +338,30 @@ curl -fsSI https://assets.youngwon.me/blog/v1/logo.svg
 사용하고 서비스의 URL을 교체한다. 이전 URL은 캐시에 남아 있을 수 있으므로
 기존 객체를 덮어쓰지 않는다.
 
+### Production 빌드 업로드 계정
+
+공개 산출물의 지속 배포용으로 서비스별 OCI API key 사용자·그룹·정책을
+`assets-upload.tf`에서 관리한다. 서비스마다 `releases/<service>/<deployment-id>/<relative-path>`
+prefix만 허용하며, 정책은 이 버킷의 `OBJECT_CREATE` / `PutObject`만 허용한다.
+덮어쓰기, 삭제, 목록, 다른 서비스 prefix 및 다른 버킷은 허용하지 않는다.
+기존 키는 롤백을 위해 보존한다. PAR이나 운영자 권한을 빌드에 사용하지 않는다.
+
+- portfolio, devhub, blog: 해당 Vercel 프로젝트 Production sensitive 환경 변수
+- blog-content: GitHub 저장소의 main 제한 production environment secret
+- 비밀 이름: `OCI_ASSETS_UPLOAD_CREDENTIALS`
+- JSON 형태: `{tenancy,user,fingerprint,privateKey}` (PEM private key는 비밀)
+- Preview, 개발 환경, 브라우저 및 빌드 로그에는 전달하지 않는다.
+
+공개키만 `assets-upload-keys/`에 커밋한다. 개인키는 운영자 host에서 안전하게
+생성하고 해당 production 비밀 채널로 전달하며 state, 소스, 로그에 넣지 않는다.
+교체 시 새 키를 등록하고 production 비밀을 교체한 뒤 새 배포를 검증하고
+이전 키를 폐기한다. 단일 PUT에 `If-None-Match: *`와 실제 MIME,
+`Cache-Control: public, max-age=31536000, immutable`을 지정한다.
+충돌 시 공개 CDN GET의 실제 바이트 SHA-256/MIME이 동일한 경우에만 재사용한다.
+실패는 배포를 중지해야 한다. .map, HTML, 비공개/인증 산출물, 비밀, 내부 정보는
+공개 키로 업로드하지 않는다. 운영자는 배포 후 객체 목록, 크기와 공개 응답
+SHA-256을 대조하고 사용량을 관찰한다.
+
 ### Cloudflare 배포 및 검증
 
 기존 `youngwon.me` DNS는 Cloudflare에서 관리한다. 이 CDN만 별도 Worker
