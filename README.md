@@ -369,8 +369,11 @@ Confidential OAuth 클라이언트는 관리자 AppRole 없이 별도로 운영�
 단일 PUT에 `If-None-Match: *`와 실제 MIME,
 `Cache-Control: public, max-age=31536000, immutable`을 지정한다.
 충돌 시 공개 CDN GET의 실제 바이트 SHA-256/MIME이 동일한 경우에만 재사용한다.
-실패는 배포를 중지해야 한다. .map, HTML, 비공개/인증 산출물, 비밀, 내부 정보는
-공개 키로 업로드하지 않는다. 운영자는 배포 후 객체 목록, 크기와 공개 응답
+실패는 배포를 중지해야 한다. .map, 동적 HTML, 비공개/인증 산출물, 비밀,
+내부 정보는 공개 키로 업로드하지 않는다. 예외는 익명 공개이고 사용자별
+데이터가 없는 DevHub 정적 SPA 진입점 `releases/devhub/<deployment-id>/index.html`
+한정이다. 인증 경로나 관리자 모듈은 기존 앱 origin에서 보호한다.
+운영자는 배포 후 객체 목록, 크기와 공개 응답
 SHA-256을 대조하고 사용량을 관찰한다.
 
 운영자 host에서 공개 객체, 원본과 CDN 응답의 크기·SHA-256·MIME·Cache-Control·

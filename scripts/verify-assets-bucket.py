@@ -37,6 +37,7 @@ MIME = {
     "wasm": ("application/wasm",),
     "pdf": ("application/pdf",),
     "mp4": ("video/mp4",),
+    "html": ("text/html",),
 }
 EXPECTED_ACCESS = {
     "cdn_root": 404,
@@ -87,6 +88,7 @@ def verify(obj):
     reasons = []
     if (
         ext not in MIME
+        or (ext == "html" and not re.fullmatch(r"releases/devhub/[A-Za-z0-9._~-]+/index\.html", key))
         or not all(
             re.fullmatch(r"[A-Za-z0-9._~-]+", part) and part not in (".", "..")
             for part in key.split("/")
