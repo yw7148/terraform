@@ -338,43 +338,40 @@ curl -fsSI https://assets.youngwon.me/blog/v1/logo.svg
 사용하고 서비스의 URL을 교체한다. 이전 URL은 캐시에 남아 있을 수 있으므로
 기존 객체를 덮어쓰지 않는다.
 
-### Production 빌드 업로드 계정
+### Blog 콘텐츠 이미지 게시 계정
 
-서비스별 `releases/<service>/<deployment-id>/<relative-path>` prefix에 대해
-OCI IAM은 `OBJECT_CREATE` / `PutObject`만 인가한다. 덮어쓰기, 삭제, 목록,
-다른 서비스 prefix 및 다른 버킷은 허용하지 않는다. 기존 객체는 롤백을 위해
-보존한다. PAR, 장기 OCI API key 또는 운영자 권한을 빌드에 사용하지 않는다.
+Portfolio, DevHub, Blog의 앱 빌드 파일은 Vercel에서 제공합니다. OCI에
+남아 있는 승인 이미지, 구버전 호환 파일 및 직전 배포에서 참조하는 파일은
+기존 키에서 계속 제공합니다. 과거 업로더를 포함한 커밋에서 새 production
+빌드를 만들려면 아래의 권한 복구 절차가 필요합니다.
 
-Terraform 8.18 OCI provider의 Identity Propagation Trust는 Vercel의 팀 발급
-production OIDC, GitHub 콘텐츠 저장소의 main production workflow OIDC만
-OCI의 단기 resource principal session token(RPST, 요청 60분)으로 교환한다.
-서버에서 서명 검증 및 claim 조건을 검사하고, 프로젝트 또는 workflow identity별
-별도 IAM 정책으로 쓰기 prefix를 분리한다.
+GitHub 콘텐츠 저장소의 main 브랜치에서 production 게시 워크플로가
+이미지를 `releases/blog-content/` 아래에 올립니다. IAM 정책은 이 prefix에
+대한 단일 `PutObject` 신규 생성만 허용합니다. 워크플로는 전용 audience를
+지닌 GitHub OIDC 토큰을 OCI 단기 resource principal session token으로
+교환하고, `If-None-Match: *`와 실제 MIME 및
+`Cache-Control: public, max-age=31536000, immutable`을 지정해 업로드합니다.
+게시글의 URL은 CDN에서 실제 바이트 SHA-256과 MIME을 확인한 뒤 반영합니다.
 
-- portfolio, devhub, blog: 해당 Vercel 프로젝트 Production Secret.
-- blog-content: GitHub 저장소의 main 제한 production environment secret.
-- 비밀 이름: `OCI_ASSETS_WIF`
-- JSON 형태: `{endpoint,clientId,clientSecret,resourceType}`.
-- Vercel은 자동 발급되는 build `VERCEL_OIDC_TOKEN`을 사용하고 GitHub는
-  production job의 `id-token: write` 및 배포 전용 audience를 사용한다.
-- Preview, 개발 환경, 브라우저 및 빌드 로그에는 비밀을 전달하지 않는다.
+Identity Domain의 `assets_wif_blog_content`는 관리자 AppRole이 없는 전용
+Confidential OAuth 클라이언트입니다. 운영자 host에서
+`scripts/provision-assets-wif-clients.py`로 생성하고, 접근이 제한된 출력
+파일을 콘텐츠 저장소 production 환경의 `OCI_ASSETS_WIF` secret에 등록한 뒤
+임시 파일을 제거합니다. GitHub Actions가 main production job에서
+`id-token: write` 권한으로 OIDC 토큰을 받습니다.
 
-Identity Domain의 `assets_wif_{portfolio,devhub,blog,blog_content}`
-Confidential OAuth 클라이언트는 관리자 AppRole 없이 별도로 운영자 인증으로
-생성한다. 생성된 client secret을 Terraform state에 기록하지 않도록
-`scripts/provision-assets-wif-clients.py`로 운영 host의 보호된 파일에만
-전달하고 공식 production secret store에 입력한 뒤 임시 파일을 삭제한다.
-새 배포 credential은 빌드 시의 단기 OIDC assertion과 함께만 교환할 수 있다.
+#### 과거 Vercel 업로더 권한 복구
 
-단일 PUT에 `If-None-Match: *`와 실제 MIME,
-`Cache-Control: public, max-age=31536000, immutable`을 지정한다.
-충돌 시 공개 CDN GET의 실제 바이트 SHA-256/MIME이 동일한 경우에만 재사용한다.
-실패는 배포를 중지해야 한다. .map, 동적 HTML, 비공개/인증 산출물, 비밀,
-내부 정보는 공개 키로 업로드하지 않는다. 예외는 익명 공개이고 사용자별
-데이터가 없는 DevHub 정적 SPA 진입점 `releases/devhub/<deployment-id>/index.html`
-한정이다. 인증 경로나 관리자 모듈은 기존 앱 origin에서 보호한다.
-운영자는 배포 후 객체 목록, 크기와 공개 응답
-SHA-256을 대조하고 사용량을 관찰한다.
+과거 배포를 다시 빌드해야 할 경우, 먼저 전환 이전 관리 기준인
+`07aad5d`의 `assets-upload.tf`에서 Vercel trust와 해당 앱의 정책을 복원하는
+Terraform 변경을 검토합니다. 같은 커밋의
+`scripts/provision-assets-wif-clients.py`를 보호된 별도 작업 경로에서 사용해
+필요한 앱만 새 OAuth 클라이언트와 secret을 발급합니다. 복구에 사용하는
+스크립트의 `APPS`에는 복구 대상 앱만 지정합니다. OCI 정책과 trust가
+정상 적용된 뒤 해당 Vercel 프로젝트의 Production 민감 환경변수
+`OCI_ASSETS_WIF`에 출력을 등록합니다. GitHub 콘텐츠 게시자는 별도 trust와
+OAuth 클라이언트를 사용합니다. 이미 생성된 직전 배포를 즉시 재할당할 때는
+기존 OCI 객체를 읽습니다.
 
 운영자 host에서 공개 객체, 원본과 CDN 응답의 크기·SHA-256·MIME·Cache-Control·
 CORS 및 배포 manifest를 독립 대조할 수 있다. 특정 배포를 검사할 때는
