@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 from urllib.parse import urlencode, urlparse
 
-APPS = ("portfolio", "devhub", "blog", "blog-content")
+APPS = ("blog-content",)
 
 
 def oci(*args):
@@ -99,7 +99,7 @@ def main():
                 "endpoint": url + "/oauth2/v1/token",
                 "clientId": name,
                 "clientSecret": created["clientSecret"],
-                "resourceType": "githubactions" if app == "blog-content" else "vercelassets",
+                "resourceType": "githubactions",
             }, out)
         print(f"{app}: created; secret written to protected output file")
 
