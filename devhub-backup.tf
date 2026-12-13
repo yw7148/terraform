@@ -45,6 +45,7 @@ resource "oci_identity_user" "devhub_backup_writer" {
   compartment_id = var.tenancy_id
   name           = "devhub-prod-backup-writer"
   description    = "API signing identity for the DevHub home k3s backup job."
+  email          = "devhub-prod-backup-writer@youngwon.me"
 }
 
 resource "oci_identity_user_capabilities_management" "devhub_backup_writer" {
@@ -83,7 +84,7 @@ resource "oci_identity_policy" "devhub_backup_expiry" {
 
   statements = [
     format(
-      "Allow service objectstorage-%s to manage object-family in compartment id %s where any {request.permission = 'BUCKET_INSPECT', request.permission = 'BUCKET_READ', request.permission = 'OBJECT_INSPECT', request.permission = 'OBJECT_DELETE'}",
+      "Allow service objectstorage-%s to manage object-family in compartment id %s where any {request.permission = 'BUCKET_INSPECT', request.permission = 'BUCKET_READ', request.permission = 'OBJECT_INSPECT', request.permission = 'OBJECT_UPDATE_TIER', request.permission = 'OBJECT_DELETE', request.permission = 'OBJECT_VERSION_DELETE'}",
       local.devhub_backup_region,
       oci_identity_compartment.devhub_backup.id,
     ),
