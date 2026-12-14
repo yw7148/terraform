@@ -14,6 +14,7 @@ locals {
     "portfolio-server-db-url",
     "portfolio-server-db-user",
     "portfolio-server-jwt-secret",
+    "verdaccio-htpasswd",
   ])
 }
 
