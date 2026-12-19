@@ -51,11 +51,35 @@ resource "oci_identity_policy" "portfolio_prod_secret_readers" {
   description    = "Allows portfolio/prod OCI instances to read secrets from the OCI Vault secret store."
   name           = var.portfolio_prod_secret_store_policy_name
 
-  statements = [
-    format(
-      "Allow dynamic-group %s to read secret-family in compartment id %s",
-      oci_identity_dynamic_group.portfolio_prod_secret_readers.name,
-      local.portfolio_prod_secret_store_compartment_id,
-    ),
-  ]
+  statements = concat(
+    [
+      for resource_type, verb in {
+        secrets         = "read"
+        secret-versions = "read"
+        secret-bundles  = "inspect"
+        } : format(
+        "Allow dynamic-group %s to %s %s in compartment id %s",
+        oci_identity_dynamic_group.portfolio_prod_secret_readers.name,
+        verb,
+        resource_type,
+        local.portfolio_prod_secret_store_compartment_id,
+      )
+    ],
+    [
+      format(
+        "Allow dynamic-group %s to read secret-bundles in compartment id %s where all {request.permission = 'SECRET_BUNDLE_READ', request.operation = 'GetSecretBundleByName', target.secret.name != '%s'}",
+        oci_identity_dynamic_group.portfolio_prod_secret_readers.name,
+        local.portfolio_prod_secret_store_compartment_id,
+        local.console_managed_serendipity_secret_name,
+      ),
+    ],
+    [
+      for secret in oci_vault_secret.runtime : format(
+        "Allow dynamic-group %s to read secret-bundles in compartment id %s where all {request.permission = 'SECRET_BUNDLE_READ', request.operation = 'GetSecretBundle', target.secret.id = '%s'}",
+        oci_identity_dynamic_group.portfolio_prod_secret_readers.name,
+        local.portfolio_prod_secret_store_compartment_id,
+        secret.id,
+      )
+    ],
+  )
 }
