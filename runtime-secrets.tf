@@ -1,4 +1,5 @@
 locals {
+  console_managed_serendipity_secret_name = "devhub-serendipity-openai-service-key"
   runtime_secret_names = toset([
     "auth-server-admin-client-secret",
     "auth-server-admin-google-sub",
@@ -37,30 +38,51 @@ variable "import_existing_runtime_secrets" {
   default     = false
 }
 
-data "oci_vault_secrets" "for_import" {
-  count = var.import_existing_runtime_secrets ? 1 : 0
-
-  compartment_id = local.portfolio_prod_secret_store_compartment_id
-  vault_id       = oci_kms_vault.portfolio_prod_secret_store.id
-  state          = "ACTIVE"
-
-  lifecycle {
-    postcondition {
-      condition     = toset(self.secrets[*].secret_name) == local.runtime_secret_names
-      error_message = "The active secrets in this Vault differ from runtime_secret_names. Review missing or undeclared names before adopting resources."
-    }
-  }
+variable "runtime_secret_active_inventory" {
+  description = "Name-only ACTIVE inventory obtained outside Terraform for the exact Vault when adopting runtime secrets."
+  type = object({
+    compartment_id = string
+    vault_id       = string
+    names          = list(string)
+  })
+  default = null
 }
 
 locals {
-  existing_secret_ids = {
-    for secret in flatten(data.oci_vault_secrets.for_import[*].secrets) :
-    secret.secret_name => secret.id
+  # The CLI gathers names without bringing the console-managed object into Terraform.
+  runtime_secret_inventory_names_match = var.runtime_secret_active_inventory == null ? false : (
+    length(var.runtime_secret_active_inventory.names) == length(toset(var.runtime_secret_active_inventory.names)) &&
+    !contains(local.runtime_secret_names, local.console_managed_serendipity_secret_name) &&
+    setsubtract(toset(var.runtime_secret_active_inventory.names), [local.console_managed_serendipity_secret_name]) == local.runtime_secret_names
+  )
+}
+
+data "oci_vault_secrets" "for_import" {
+  for_each = var.import_existing_runtime_secrets ? local.runtime_secret_names : toset([])
+
+  compartment_id = local.portfolio_prod_secret_store_compartment_id
+  vault_id       = oci_kms_vault.portfolio_prod_secret_store.id
+  name           = each.key
+  state          = "ACTIVE"
+
+  lifecycle {
+    precondition {
+      condition = var.runtime_secret_active_inventory == null ? false : (
+        var.runtime_secret_active_inventory.compartment_id == local.portfolio_prod_secret_store_compartment_id &&
+        var.runtime_secret_active_inventory.vault_id == oci_kms_vault.portfolio_prod_secret_store.id &&
+        local.runtime_secret_inventory_names_match
+      )
+      error_message = "The supplied ACTIVE inventory must match this Vault and contain the declared names plus at most the one console-managed name."
+    }
+    postcondition {
+      condition     = length(self.secrets) == 1 && alltrue([for secret in self.secrets : secret.secret_name == each.key])
+      error_message = "Expected exactly one ACTIVE Vault object for the declared managed name."
+    }
   }
 }
 
 import {
   for_each = var.import_existing_runtime_secrets ? local.runtime_secret_names : toset([])
   to       = oci_vault_secret.runtime[each.key]
-  id       = local.existing_secret_ids[each.key]
+  id       = one(data.oci_vault_secrets.for_import[each.key].secrets[*].id)
 }

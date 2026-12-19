@@ -183,6 +183,12 @@ This repository provisions an OCI Vault-based secret store for the existing `por
 
 The dynamic group is intentionally bound to the current three instance OCIDs. If you add another compute instance later and it also needs secret access, update `secrets.tf` to include it.
 
+### Dedicated home reader
+
+The home reader is disabled by default. With the identity enabled and \`devhub_serendipity_secret_id\` unset, the separate user and group have no Vault grant from this configuration. The owner registers the external Secret in the existing Vault using the existing key and supplies its verified OCID as a local metadata input. The resulting grant covers only \`GetSecretBundle\` on that OCID. The owner handles API signing key registration separately. Use the established IAM home region and check all effective group and inherited permissions before registering any credentials.
+
+The instance policy preserves the metadata permissions of its former aggregate grant. Name-based bundle requests must carry a name other than the reserved external name. ID-based requests use the existing managed Secret IDs explicitly, without depending on the service to resolve the name from an ID request. Before any policy application, confirm that existing instance consumers use these IDs or their existing name-based route. An unmanaged ID consumer requires review before application. Also verify the actual IAM engine against synthetic inputs for both routes and inspect other effective grants. OCI conditions with a missing target attribute fail closed. Keep the split policy in effect while the external Secret exists. [OCI Vault IAM permissions](https://docs.oracle.com/en-us/iaas/Content/Identity/policyreference/keypolicyreference.htm) · [OCI condition evaluation](https://docs.oracle.com/en-us/iaas/Content/Identity/policysyntax/conditions.htm)
+
 ### Adopt existing Vault secrets
 
 The auth-server and portfolio ExternalSecrets in the [deployment repository](https://github.com/yw7148/server/tree/main/apps) use the names declared in `runtime-secrets.tf`. Terraform owns the secret objects and their Vault and encryption key assignments. OCI Vault holds the version payloads. The pinned provider reads the secret metadata on import and refresh. Keep `secret_content` and secret-bundle data sources out of the configuration so passwords, signing material and account identifiers stay out of plans and state.
@@ -198,7 +204,9 @@ scripts/import-vault-secrets.sh --apply
 terraform plan -detailed-exitcode
 ```
 
-The import compares the entire active Vault inventory with the declared names. A missing or undeclared active name fails the plan. The script checks the full saved plan and stops if any managed resource would be created, updated, moved or deleted. Re-running against imported secrets is safe. The final ordinary plan should exit 0.
+The import requires an authenticated OCI CLI with inventory metadata permissions and three non-secret inputs: the existing Vault's compartment OCID, Vault OCID, and region. Set them locally as \`RUNTIME_VAULT_COMPARTMENT_ID\`, \`RUNTIME_VAULT_ID\`, and \`RUNTIME_VAULT_REGION\`. The script lists ACTIVE names only. Terraform checks that the list is for the configured Vault and that every declared name appears exactly once. The optional console-managed \`devhub-serendipity-openai-service-key\` is the only extra name allowed. Terraform looks up only declared managed names and never owns the external object or a version of its contents.
+
+The script checks the full saved plan and stops if any managed resource would be created, updated, moved or deleted. Re-running against imported secrets is safe. The final ordinary plan should exit 0.
 
 For new or rotated external values, run the versioned helper on the operator host with the same environment. Supply the exact application value on stdin, including application-level encoding where required.
 
