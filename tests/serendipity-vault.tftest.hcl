@@ -163,6 +163,7 @@ run "unregistered_secret_grants_nothing" {
     prepare_devhub_serendipity_reader_protection  = true
     devhub_serendipity_reader_protection_verified = true
     enable_devhub_serendipity_reader              = true
+    devhub_serendipity_reader_email               = join("@", ["reader-fixture", join(".", ["example", "invalid"])])
   }
 
   assert {
@@ -178,6 +179,13 @@ run "unregistered_secret_grants_nothing" {
     )
     error_message = "Stage two must preserve the credential capabilities and must not grant Vault access without a Secret OCID."
   }
+  assert {
+    condition = (
+      issensitive(oci_identity_user.devhub_serendipity_reader[0].email) &&
+      nonsensitive(oci_identity_user.devhub_serendipity_reader[0].email == var.devhub_serendipity_reader_email)
+    )
+    error_message = "The dedicated user must receive the synthetic primary email as a sensitive attribute."
+  }
 }
 
 run "registered_secret_grants_only_the_approved_operation" {
@@ -187,6 +195,7 @@ run "registered_secret_grants_only_the_approved_operation" {
     prepare_devhub_serendipity_reader_protection  = true
     devhub_serendipity_reader_protection_verified = true
     enable_devhub_serendipity_reader              = true
+    devhub_serendipity_reader_email               = join("@", ["reader-fixture", join(".", ["example", "invalid"])])
     devhub_serendipity_secret_id                  = "ocid1.vaultsecret.oc1.ap-chuncheon-1.syntheticexternaltest"
   }
 
@@ -206,6 +215,7 @@ run "refuse_managed_secret_for_the_home_identity" {
     prepare_devhub_serendipity_reader_protection  = true
     devhub_serendipity_reader_protection_verified = true
     enable_devhub_serendipity_reader              = true
+    devhub_serendipity_reader_email               = join("@", ["reader-fixture", join(".", ["example", "invalid"])])
     devhub_serendipity_secret_id                  = "ocid1.vaultsecret.oc1.ap-chuncheon-1.syntheticauthservertest"
   }
 
@@ -310,6 +320,7 @@ run "unreviewed_protection_cannot_enable_the_user" {
   variables {
     prepare_devhub_serendipity_reader_protection = true
     enable_devhub_serendipity_reader             = true
+    devhub_serendipity_reader_email              = join("@", ["reader-fixture", join(".", ["example", "invalid"])])
   }
 
   expect_failures = [var.enable_devhub_serendipity_reader]
@@ -322,6 +333,7 @@ run "the_user_cannot_be_planned_before_the_deny_exists" {
     prepare_devhub_serendipity_reader_protection  = true
     devhub_serendipity_reader_protection_verified = true
     enable_devhub_serendipity_reader              = true
+    devhub_serendipity_reader_email               = join("@", ["reader-fixture", join(".", ["example", "invalid"])])
   }
 
   override_data {
@@ -340,6 +352,7 @@ run "a_live_deny_for_a_different_group_fails_closed" {
     prepare_devhub_serendipity_reader_protection  = true
     devhub_serendipity_reader_protection_verified = true
     enable_devhub_serendipity_reader              = true
+    devhub_serendipity_reader_email               = join("@", ["reader-fixture", join(".", ["example", "invalid"])])
   }
 
   override_data {
@@ -446,6 +459,7 @@ run "a_manage_only_deny_does_not_enable_the_user" {
     prepare_devhub_serendipity_reader_protection  = true
     devhub_serendipity_reader_protection_verified = true
     enable_devhub_serendipity_reader              = true
+    devhub_serendipity_reader_email               = join("@", ["reader-fixture", join(".", ["example", "invalid"])])
   }
 
   override_data {
@@ -463,4 +477,44 @@ run "a_manage_only_deny_does_not_enable_the_user" {
   }
 
   expect_failures = [oci_identity_user.devhub_serendipity_reader]
+}
+
+
+run "retained_stage_two_flags_require_a_primary_email" {
+  command = plan
+
+  variables {
+    prepare_devhub_serendipity_reader_protection  = true
+    devhub_serendipity_reader_protection_verified = true
+    enable_devhub_serendipity_reader              = true
+    devhub_serendipity_secret_id                  = null
+  }
+
+  expect_failures = [var.devhub_serendipity_reader_email]
+}
+
+run "blank_primary_email_fails_closed" {
+  command = plan
+
+  variables {
+    prepare_devhub_serendipity_reader_protection  = true
+    devhub_serendipity_reader_protection_verified = true
+    enable_devhub_serendipity_reader              = true
+    devhub_serendipity_reader_email               = "   "
+  }
+
+  expect_failures = [var.devhub_serendipity_reader_email]
+}
+
+run "malformed_primary_email_fails_closed" {
+  command = plan
+
+  variables {
+    prepare_devhub_serendipity_reader_protection  = true
+    devhub_serendipity_reader_protection_verified = true
+    enable_devhub_serendipity_reader              = true
+    devhub_serendipity_reader_email               = join("@", ["reader-fixture", join(".", ["-invalid", "example"])])
+  }
+
+  expect_failures = [var.devhub_serendipity_reader_email]
 }

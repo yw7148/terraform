@@ -24,6 +24,26 @@ variable "enable_devhub_serendipity_reader" {
   }
 }
 
+variable "devhub_serendipity_reader_email" {
+  description = "Owner-approved primary email for the dedicated reader, supplied privately when the reader is enabled."
+  type        = string
+  sensitive   = true
+  default     = null
+
+  validation {
+    condition = !var.enable_devhub_serendipity_reader || try(
+      length(var.devhub_serendipity_reader_email) <= 254 &&
+      length(split("@", var.devhub_serendipity_reader_email)[0]) <= 64 &&
+      can(regex(
+        "^[A-Za-z0-9_%+-]+([.][A-Za-z0-9_%+-]+)*@[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?([.][A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$",
+        var.devhub_serendipity_reader_email,
+      )),
+      false,
+    )
+    error_message = "Supply a valid owner-approved primary email through the protected reader input before enabling the home reader."
+  }
+}
+
 variable "devhub_serendipity_secret_id" {
   description = "The owner-confirmed OCID of the console-managed Secret. Null grants no Vault permission."
   type        = string
@@ -144,6 +164,7 @@ resource "oci_identity_user" "devhub_serendipity_reader" {
   count          = var.enable_devhub_serendipity_reader ? 1 : 0
   compartment_id = var.tenancy_id
   name           = local.serendipity_reader_name
+  email          = var.devhub_serendipity_reader_email
   description    = "API signing identity for one home Vault synchronization job."
 
   lifecycle {
