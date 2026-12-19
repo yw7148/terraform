@@ -13,6 +13,32 @@ mock_provider "oci" {
     defaults = { id = "ocid1.group.oc1..syntheticgroup" }
   }
 
+  mock_resource "oci_identity_policy" {
+    defaults = { id = "ocid1.policy.oc1..syntheticdeny" }
+  }
+
+  mock_data "oci_identity_compartments" {
+    defaults = {
+      compartments = [{
+        id             = "ocid1.compartment.oc1..syntheticpaas"
+        compartment_id = "ocid1.tenancy.oc1..synthetic"
+        name           = "ManagedCompartmentForPaaS"
+        state          = "ACTIVE"
+      }]
+    }
+  }
+
+  mock_data "oci_identity_groups" {
+    defaults = {
+      groups = [{
+        id             = "ocid1.group.oc1..syntheticgroup"
+        compartment_id = "ocid1.tenancy.oc1..synthetic"
+        name           = "devhub-serendipity-vault-reader"
+        state          = "ACTIVE"
+      }]
+    }
+  }
+
   mock_data "oci_identity_domains" {
     defaults = { domains = [{ url = "https://identity.example.invalid" }] }
   }
@@ -21,6 +47,33 @@ mock_provider "oci" {
 mock_provider "oci" {
   alias           = "devhub_backup"
   override_during = plan
+}
+
+override_data {
+  target          = data.oci_identity_policies.serendipity_paas_owner
+  override_during = plan
+  values = {
+    policies = [{
+      id             = "ocid1.policy.oc1..syntheticpsm"
+      compartment_id = "ocid1.compartment.oc1..syntheticpaas"
+      name           = "PSM-mgd-comp-policy"
+      state          = "ACTIVE"
+    }]
+  }
+}
+
+override_data {
+  target          = data.oci_identity_policies.serendipity_live_deny
+  override_during = plan
+  values = {
+    policies = [{
+      id             = "ocid1.policy.oc1..syntheticdeny"
+      compartment_id = "ocid1.tenancy.oc1..synthetic"
+      name           = "policy-devhub-serendipity-paas-deny"
+      state          = "ACTIVE"
+      statements     = ["Deny group id ocid1.group.oc1..syntheticgroup to inspect all-resources in compartment id ocid1.compartment.oc1..syntheticpaas"]
+    }]
+  }
 }
 
 variables {
@@ -59,8 +112,15 @@ run "default_is_inert_and_preserves_existing_grants" {
   command = plan
 
   assert {
-    condition     = length(oci_identity_user.devhub_serendipity_reader) == 0 && length(oci_identity_policy.devhub_serendipity_reader) == 0
-    error_message = "The home identity and its policy must remain absent by default."
+    condition = (
+      length(oci_identity_group.devhub_serendipity_reader) == 0 &&
+      length(oci_identity_user.devhub_serendipity_reader) == 0 &&
+      length(oci_identity_policy.devhub_serendipity_reader) == 0 &&
+      length(oci_identity_policy.devhub_serendipity_paas_deny) == 0 &&
+      length(data.oci_identity_compartments.serendipity_paas) == 0 &&
+      length(data.oci_identity_policies.serendipity_live_deny) == 0
+    )
+    error_message = "The disabled reader must add no resources or protection metadata lookups."
   }
 
   assert {
@@ -100,12 +160,23 @@ run "unregistered_secret_grants_nothing" {
   command = plan
 
   variables {
-    enable_devhub_serendipity_reader = true
+    prepare_devhub_serendipity_reader_protection  = true
+    devhub_serendipity_reader_protection_verified = true
+    enable_devhub_serendipity_reader              = true
   }
 
   assert {
-    condition     = length(oci_identity_user.devhub_serendipity_reader) == 1 && length(oci_identity_policy.devhub_serendipity_reader) == 0
-    error_message = "An unregistered Secret must not create a Vault grant."
+    condition = (
+      length(oci_identity_user.devhub_serendipity_reader) == 1 &&
+      length(oci_identity_user_group_membership.devhub_serendipity_reader) == 1 &&
+      length(oci_identity_policy.devhub_serendipity_reader) == 0 &&
+      oci_identity_user_capabilities_management.devhub_serendipity_reader[0].can_use_api_keys &&
+      !oci_identity_user_capabilities_management.devhub_serendipity_reader[0].can_use_console_password &&
+      !oci_identity_user_capabilities_management.devhub_serendipity_reader[0].can_use_auth_tokens &&
+      !oci_identity_user_capabilities_management.devhub_serendipity_reader[0].can_use_customer_secret_keys &&
+      !oci_identity_user_capabilities_management.devhub_serendipity_reader[0].can_use_smtp_credentials
+    )
+    error_message = "Stage two must preserve the credential capabilities and must not grant Vault access without a Secret OCID."
   }
 }
 
@@ -113,8 +184,10 @@ run "registered_secret_grants_only_the_approved_operation" {
   command = plan
 
   variables {
-    enable_devhub_serendipity_reader = true
-    devhub_serendipity_secret_id     = "ocid1.vaultsecret.oc1.ap-chuncheon-1.syntheticexternaltest"
+    prepare_devhub_serendipity_reader_protection  = true
+    devhub_serendipity_reader_protection_verified = true
+    enable_devhub_serendipity_reader              = true
+    devhub_serendipity_secret_id                  = "ocid1.vaultsecret.oc1.ap-chuncheon-1.syntheticexternaltest"
   }
 
   assert {
@@ -130,8 +203,10 @@ run "refuse_managed_secret_for_the_home_identity" {
   command = plan
 
   variables {
-    enable_devhub_serendipity_reader = true
-    devhub_serendipity_secret_id     = "ocid1.vaultsecret.oc1.ap-chuncheon-1.syntheticauthservertest"
+    prepare_devhub_serendipity_reader_protection  = true
+    devhub_serendipity_reader_protection_verified = true
+    enable_devhub_serendipity_reader              = true
+    devhub_serendipity_secret_id                  = "ocid1.vaultsecret.oc1.ap-chuncheon-1.syntheticauthservertest"
   }
 
   override_resource {
@@ -199,4 +274,193 @@ run "inventory_rejects_a_missing_managed_name" {
     condition     = !local.runtime_secret_inventory_names_match
     error_message = "Every managed name must still appear when the external name is present."
   }
+}
+
+run "protection_stage_prepares_only_the_root_deny_and_group" {
+  command = plan
+
+  variables {
+    prepare_devhub_serendipity_reader_protection = true
+  }
+
+  assert {
+    condition = (
+      length(oci_identity_group.devhub_serendipity_reader) == 1 &&
+      length(oci_identity_policy.devhub_serendipity_paas_deny) == 1 &&
+      length(oci_identity_user.devhub_serendipity_reader) == 0 &&
+      length(oci_identity_user_group_membership.devhub_serendipity_reader) == 0 &&
+      length(oci_identity_policy.devhub_serendipity_reader) == 0
+    )
+    error_message = "Stage one must create only the group and restriction."
+  }
+
+  assert {
+    condition = (
+      oci_identity_policy.devhub_serendipity_paas_deny[0].compartment_id == var.tenancy_id &&
+      one(oci_identity_policy.devhub_serendipity_paas_deny[0].statements) ==
+      "Deny group id ocid1.group.oc1..syntheticgroup to inspect all-resources in compartment id ocid1.compartment.oc1..syntheticpaas"
+    )
+    error_message = "Deny must start at inspect, directly name only the static group, and use the exact compartment without a condition or tenancy-wide scope."
+  }
+}
+
+run "unreviewed_protection_cannot_enable_the_user" {
+  command = plan
+
+  variables {
+    prepare_devhub_serendipity_reader_protection = true
+    enable_devhub_serendipity_reader             = true
+  }
+
+  expect_failures = [var.enable_devhub_serendipity_reader]
+}
+
+run "the_user_cannot_be_planned_before_the_deny_exists" {
+  command = plan
+
+  variables {
+    prepare_devhub_serendipity_reader_protection  = true
+    devhub_serendipity_reader_protection_verified = true
+    enable_devhub_serendipity_reader              = true
+  }
+
+  override_data {
+    target          = data.oci_identity_policies.serendipity_live_deny
+    override_during = plan
+    values          = { policies = [] }
+  }
+
+  expect_failures = [oci_identity_user.devhub_serendipity_reader]
+}
+
+run "a_live_deny_for_a_different_group_fails_closed" {
+  command = plan
+
+  variables {
+    prepare_devhub_serendipity_reader_protection  = true
+    devhub_serendipity_reader_protection_verified = true
+    enable_devhub_serendipity_reader              = true
+  }
+
+  override_data {
+    target          = data.oci_identity_policies.serendipity_live_deny
+    override_during = plan
+    values = {
+      policies = [{
+        id             = "ocid1.policy.oc1..syntheticdeny"
+        compartment_id = "ocid1.tenancy.oc1..synthetic"
+        name           = "policy-devhub-serendipity-paas-deny"
+        state          = "ACTIVE"
+        statements     = ["Deny group id ocid1.group.oc1..syntheticothergroup to inspect all-resources in compartment id ocid1.compartment.oc1..syntheticpaas"]
+      }]
+    }
+  }
+
+  expect_failures = [oci_identity_user.devhub_serendipity_reader]
+}
+
+run "missing_paas_compartment_fails_closed" {
+  command = plan
+
+  variables {
+    prepare_devhub_serendipity_reader_protection = true
+  }
+
+  override_data {
+    target          = data.oci_identity_compartments.serendipity_paas
+    override_during = plan
+    values          = { compartments = [] }
+  }
+
+  expect_failures = [data.oci_identity_compartments.serendipity_paas]
+}
+
+run "duplicate_paas_compartment_fails_closed" {
+  command = plan
+
+  variables {
+    prepare_devhub_serendipity_reader_protection = true
+  }
+
+  override_data {
+    target          = data.oci_identity_compartments.serendipity_paas
+    override_during = plan
+    values = {
+      compartments = [
+        for id in ["ocid1.compartment.oc1..syntheticpaas", "ocid1.compartment.oc1..syntheticduplicate"] : {
+          id             = id
+          compartment_id = "ocid1.tenancy.oc1..synthetic"
+          name           = "ManagedCompartmentForPaaS"
+          state          = "ACTIVE"
+        }
+      ]
+    }
+  }
+
+  expect_failures = [data.oci_identity_compartments.serendipity_paas]
+}
+
+run "a_nested_compartment_with_the_same_name_fails_closed" {
+  command = plan
+
+  variables {
+    prepare_devhub_serendipity_reader_protection = true
+  }
+
+  override_data {
+    target          = data.oci_identity_compartments.serendipity_paas
+    override_during = plan
+    values = {
+      compartments = [{
+        id             = "ocid1.compartment.oc1..syntheticpaas"
+        compartment_id = "ocid1.compartment.oc1..syntheticparent"
+        name           = "ManagedCompartmentForPaaS"
+        state          = "ACTIVE"
+      }]
+    }
+  }
+
+  expect_failures = [data.oci_identity_compartments.serendipity_paas]
+}
+
+run "missing_oracle_managed_policy_fails_closed" {
+  command = plan
+
+  variables {
+    prepare_devhub_serendipity_reader_protection = true
+  }
+
+  override_data {
+    target          = data.oci_identity_policies.serendipity_paas_owner
+    override_during = plan
+    values          = { policies = [] }
+  }
+
+  expect_failures = [data.oci_identity_policies.serendipity_paas_owner]
+}
+
+run "a_manage_only_deny_does_not_enable_the_user" {
+  command = plan
+
+  variables {
+    prepare_devhub_serendipity_reader_protection  = true
+    devhub_serendipity_reader_protection_verified = true
+    enable_devhub_serendipity_reader              = true
+  }
+
+  override_data {
+    target          = data.oci_identity_policies.serendipity_live_deny
+    override_during = plan
+    values = {
+      policies = [{
+        id             = "ocid1.policy.oc1..syntheticdeny"
+        compartment_id = "ocid1.tenancy.oc1..synthetic"
+        name           = "policy-devhub-serendipity-paas-deny"
+        state          = "ACTIVE"
+        statements     = ["Deny group id ocid1.group.oc1..syntheticgroup to manage all-resources in compartment id ocid1.compartment.oc1..syntheticpaas"]
+      }]
+    }
+  }
+
+  expect_failures = [oci_identity_user.devhub_serendipity_reader]
 }
