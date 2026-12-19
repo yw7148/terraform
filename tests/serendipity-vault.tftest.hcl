@@ -31,6 +31,28 @@ variables {
   db_whitelisted_ips           = ["192.0.2.1/32"]
   instance_ssh_authorized_keys = "synthetic-not-an-ssh-key"
   oracle_tags_created_by       = "synthetic-fixture"
+  runtime_secret_active_inventory = {
+    compartment_id = "ocid1.compartment.oc1..synthetic"
+    vault_id       = "ocid1.vault.oc1.ap-chuncheon-1.synthetic"
+    names = [
+      "auth-server-admin-client-secret",
+      "auth-server-admin-google-sub",
+      "auth-server-db-password",
+      "auth-server-db-url",
+      "auth-server-db-user",
+      "auth-server-google-client-id",
+      "auth-server-google-client-secret",
+      "auth-server-signing-key-p12",
+      "auth-server-signing-key-password",
+      "auth-server-user-client-secret",
+      "portfolio-server-db-pw",
+      "portfolio-server-db-url",
+      "portfolio-server-db-user",
+      "portfolio-server-jwt-secret",
+      "verdaccio-htpasswd",
+      "devhub-serendipity-openai-service-key",
+    ]
+  }
 }
 
 run "default_is_inert_and_preserves_existing_grants" {
@@ -124,33 +146,57 @@ run "refuse_managed_secret_for_the_home_identity" {
 run "inventory_allows_the_exact_external_name" {
   command = plan
 
-  variables {
-    runtime_secret_active_inventory = {
-      compartment_id = "ocid1.compartment.oc1..synthetic"
-      vault_id       = "ocid1.vault.oc1.ap-chuncheon-1.synthetic"
-      names = [
-        "auth-server-admin-client-secret",
-        "auth-server-admin-google-sub",
-        "auth-server-db-password",
-        "auth-server-db-url",
-        "auth-server-db-user",
-        "auth-server-google-client-id",
-        "auth-server-google-client-secret",
-        "auth-server-signing-key-p12",
-        "auth-server-signing-key-password",
-        "auth-server-user-client-secret",
-        "portfolio-server-db-pw",
-        "portfolio-server-db-url",
-        "portfolio-server-db-user",
-        "portfolio-server-jwt-secret",
-        "verdaccio-htpasswd",
-        "devhub-serendipity-openai-service-key",
-      ]
-    }
-  }
-
   assert {
     condition     = local.runtime_secret_inventory_names_match
     error_message = "The exact console-managed name is the sole optional ACTIVE inventory entry."
+  }
+}
+
+run "import_refuses_an_unapproved_extra_name" {
+  command = plan
+
+  variables {
+    import_existing_runtime_secrets = true
+    runtime_secret_active_inventory = merge(var.runtime_secret_active_inventory, {
+      names = concat(var.runtime_secret_active_inventory.names, ["unapproved-fixture"])
+    })
+  }
+
+  override_resource {
+    target          = oci_kms_vault.portfolio_prod_secret_store
+    override_during = plan
+    values          = { id = "ocid1.vault.oc1.ap-chuncheon-1.synthetic" }
+  }
+
+  expect_failures = [data.oci_vault_secrets.for_import]
+}
+
+run "inventory_rejects_a_duplicate_external_name" {
+  command = plan
+
+  variables {
+    runtime_secret_active_inventory = merge(var.runtime_secret_active_inventory, {
+      names = concat(var.runtime_secret_active_inventory.names, ["devhub-serendipity-openai-service-key"])
+    })
+  }
+
+  assert {
+    condition     = !local.runtime_secret_inventory_names_match
+    error_message = "An exact match of names must still reject duplicate ACTIVE entries."
+  }
+}
+
+run "inventory_rejects_a_missing_managed_name" {
+  command = plan
+
+  variables {
+    runtime_secret_active_inventory = merge(var.runtime_secret_active_inventory, {
+      names = slice(var.runtime_secret_active_inventory.names, 1, length(var.runtime_secret_active_inventory.names))
+    })
+  }
+
+  assert {
+    condition     = !local.runtime_secret_inventory_names_match
+    error_message = "Every managed name must still appear when the external name is present."
   }
 }

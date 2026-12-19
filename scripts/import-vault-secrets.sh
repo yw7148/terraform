@@ -11,9 +11,9 @@ esac
 
 # Only the active names enter Terraform. Each Terraform data lookup is filtered
 # to a managed name and never reads the external Secret object by name or ID.
-: "\${RUNTIME_VAULT_COMPARTMENT_ID:?Set the approved Vault compartment OCID}"
-: "\${RUNTIME_VAULT_ID:?Set the approved Vault OCID}"
-: "\${RUNTIME_VAULT_REGION:?Set the approved Vault region}"
+: "${RUNTIME_VAULT_COMPARTMENT_ID:?Set the approved Vault compartment OCID}"
+: "${RUNTIME_VAULT_ID:?Set the approved Vault OCID}"
+: "${RUNTIME_VAULT_REGION:?Set the approved Vault region}"
 
 work=$(mktemp -d)
 trap 'rm -f -- "$work/plan" "$work/inventory.tfvars.json"; rmdir "$work"' EXIT
